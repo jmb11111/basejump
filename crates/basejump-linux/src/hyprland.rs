@@ -301,7 +301,15 @@ impl Platform for HyprlandPlatform {
                 debug!(combo, "pressing key combo via hyprctl/ydotool");
                 run_cmd("wtype", &["-k", combo])
             }
-            PlatformAction::OpenApp { name } => run_cmd("hyprctl", &["dispatch", "exec", name]),
+            PlatformAction::OpenApp { name } => {
+                // Hyprland 0.57+ runs the Lua dispatcher; the legacy
+                // `dispatch exec <cmd>` form is rejected with a Lua parse
+                // error there. Try Lua first, fall back for older builds.
+                let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+                let expr = format!("hl.dsp.exec_cmd(\"{escaped}\")");
+                run_cmd("hyprctl", &["dispatch", &expr])
+                    .or_else(|_| run_cmd("hyprctl", &["dispatch", "exec", name]))
+            }
             PlatformAction::Annotate { x, y, label, .. } => {
                 debug!(x, y, label, "annotate (no-op on Linux Phase 1)");
                 Ok(())
