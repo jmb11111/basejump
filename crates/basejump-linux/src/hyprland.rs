@@ -1,5 +1,6 @@
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use basejump_core::platform::{
     AxElement, AxFocusSummary, CoordinateTransform, HudState, MouseButton, PixelFormat, Platform,
@@ -8,18 +9,81 @@ use basejump_core::platform::{
 use serde::Deserialize;
 use tracing::debug;
 
+use crate::ctl::Annotation;
+
 /// Omarchy (Arch + Hyprland/Wayland) Platform Adapter.
 /// Phase 1 implementation uses Hyprland IPC (`hyprctl`), `grim` capture, window-rect privacy
 /// redaction for excluded classes, and `ydotool` / `hyprctl dispatch` input.
 pub struct HyprlandPlatform {
     aborted: AtomicBool,
+    hud_sink: Mutex<Option<HudSink>>,
+    annotations: Mutex<Vec<Annotation>>,
+    annotations_sink: Mutex<Option<AnnotationsSink>>,
 }
+
+/// Listener for HUD state transitions (the Linux stand-in for the macOS
+/// menu-bar K.I.T.T. bar). Called on every agent step.
+pub type HudSink = Arc<dyn Fn(HudState) + Send + Sync>;
+/// Listener for the current coach-mode annotation set, called on every change.
+pub type AnnotationsSink = Arc<dyn Fn(Vec<Annotation>) + Send + Sync>;
+
+/// Coach mode draws over the desktop instead of clicking, so keep a bounded set
+/// rather than growing one per step of a long turn.
+const MAX_ANNOTATIONS: usize = 8;
 
 impl HyprlandPlatform {
     pub fn new() -> Self {
         Self {
             aborted: AtomicBool::new(false),
+            hud_sink: Mutex::new(None),
+            annotations: Mutex::new(Vec::new()),
+            annotations_sink: Mutex::new(None),
         }
+    }
+
+    /// Install a listener for HUD state transitions (the Linux stand-in for the
+    /// macOS menu-bar K.I.T.T. bar). Called on every agent step.
+    pub fn set_hud_sink(&self, sink: HudSink) {
+        *self.hud_sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+
+    /// Install a listener for the coach-mode annotation set.
+    pub fn set_annotations_sink(&self, sink: AnnotationsSink) {
+        *self
+            .annotations_sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+
+    /// Drop every coach-mode annotation.
+    pub fn clear_annotations(&self) {
+        self.annotations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.publish_annotations();
+    }
+
+    fn publish_annotations(&self) {
+        let snapshot = self
+            .annotations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(sink) = self
+            .annotations_sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            sink(snapshot);
+        }
+    }
+
+    /// Raise the cooperative abort flag (the same one `Esc+Esc`/mouse-takeover sets on macOS).
+    /// The agent loop polls `is_aborted()` between steps and stops issuing input.
+    pub fn abort(&self) {
+        self.aborted.store(true, Ordering::SeqCst);
     }
 }
 
@@ -77,6 +141,39 @@ fn hyprctl_json<T: for<'de> Deserialize<'de>>(subcmd: &str) -> Result<T, Platfor
     }
     serde_json::from_slice(&out.stdout)
         .map_err(|e| PlatformError::Capture(format!("invalid hyprctl {subcmd} JSON: {e}")))
+}
+
+/// Window class of the focused window, for app-scoped brain notes and gate context.
+pub fn active_window_class() -> Option<String> {
+    let win: HyprWindow = hyprctl_json("activewindow").ok()?;
+    let class = win.class.trim();
+    if class.is_empty() {
+        None
+    } else {
+        Some(class.to_string())
+    }
+}
+
+/// Focused output scale factor (device pixel ratio).
+fn output_scale() -> f64 {
+    hyprctl_json::<Vec<HyprMonitor>>("monitors")
+        .ok()
+        .and_then(|ms| {
+            ms.iter()
+                .find(|m| m.focused)
+                .or_else(|| ms.first())
+                .map(|m| m.scale)
+        })
+        .filter(|s| *s > 0.0)
+        .unwrap_or(1.0)
+}
+
+/// Hyprland maps ydotool's absolute uinput coordinates through the output
+/// scale, so on HiDPI outputs (scale != 1) a logical pixel value lands `scale`
+/// times too far — and anything past the halfway point clamps to the screen
+/// edge. Convert logical -> ydotool units by dividing by the scale.
+fn ydotool_coord(logical: f64, scale: f64) -> i32 {
+    (logical / scale).round() as i32
 }
 
 impl Platform for HyprlandPlatform {
@@ -192,6 +289,9 @@ impl Platform for HyprlandPlatform {
             return Err(PlatformError::Aborted);
         }
 
+        // Logical coordinates -> ydotool's scaled absolute space.
+        let scale = output_scale();
+
         match action {
             PlatformAction::Click {
                 x,
@@ -205,9 +305,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x as i32),
+                        &format!("{}", ydotool_coord(*x, scale)),
                         "-y",
-                        &format!("{}", *y as i32),
+                        &format!("{}", ydotool_coord(*y, scale)),
                     ],
                 )?;
                 let btn_code = match button {
@@ -227,9 +327,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x1 as i32),
+                        &format!("{}", ydotool_coord(*x1, scale)),
                         "-y",
-                        &format!("{}", *y1 as i32),
+                        &format!("{}", ydotool_coord(*y1, scale)),
                     ],
                 )?;
                 run_cmd("ydotool", &["click", "0x40"])?; // left down
@@ -239,9 +339,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x2 as i32),
+                        &format!("{}", ydotool_coord(*x2, scale)),
                         "-y",
-                        &format!("{}", *y2 as i32),
+                        &format!("{}", ydotool_coord(*y2, scale)),
                     ],
                 )?;
                 run_cmd("ydotool", &["click", "0x80"])?; // left up
@@ -254,9 +354,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x as i32),
+                        &format!("{}", ydotool_coord(*x, scale)),
                         "-y",
-                        &format!("{}", *y as i32),
+                        &format!("{}", ydotool_coord(*y, scale)),
                     ],
                 )?;
                 run_cmd(
@@ -276,12 +376,52 @@ impl Platform for HyprlandPlatform {
                 debug!(combo, "pressing key combo via hyprctl/ydotool");
                 run_cmd("wtype", &["-k", combo])
             }
-            PlatformAction::OpenApp { name } => run_cmd("hyprctl", &["dispatch", "exec", name]),
-            PlatformAction::Annotate { x, y, label, .. } => {
-                debug!(x, y, label, "annotate (no-op on Linux Phase 1)");
+            PlatformAction::OpenApp { name } => {
+                // Hyprland 0.57+ runs the Lua dispatcher; the legacy
+                // `dispatch exec <cmd>` form is rejected with a Lua parse
+                // error there. Try Lua first, fall back for older builds.
+                let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+                let expr = format!("hl.dsp.exec_cmd(\"{escaped}\")");
+                run_cmd("hyprctl", &["dispatch", &expr])
+                    .or_else(|_| run_cmd("hyprctl", &["dispatch", "exec", name]))
+            }
+            PlatformAction::Annotate {
+                x,
+                y,
+                width,
+                height,
+                label,
+                shape,
+                to_x,
+                to_y,
+            } => {
+                // Coach mode: no clicking, just draw. The overlay is the Omarchy
+                // shell's job; the coordinates are logical, the same space the
+                // planner picked them in.
+                {
+                    let mut list = self.annotations.lock().unwrap_or_else(|e| e.into_inner());
+                    list.push(Annotation {
+                        x: *x,
+                        y: *y,
+                        width: *width,
+                        height: *height,
+                        label: label.clone(),
+                        shape: shape.clone(),
+                        to_x: *to_x,
+                        to_y: *to_y,
+                    });
+                    if list.len() > MAX_ANNOTATIONS {
+                        let excess = list.len() - MAX_ANNOTATIONS;
+                        list.drain(..excess);
+                    }
+                }
+                self.publish_annotations();
                 Ok(())
             }
-            PlatformAction::ClearAnnotations => Ok(()),
+            PlatformAction::ClearAnnotations => {
+                self.clear_annotations();
+                Ok(())
+            }
         }
     }
 
@@ -295,6 +435,14 @@ impl Platform for HyprlandPlatform {
 
     fn set_hud(&self, state: HudState) {
         debug!(?state, "hud state");
+        if let Some(sink) = self
+            .hud_sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            sink(state);
+        }
     }
 }
 

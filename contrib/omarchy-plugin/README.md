@@ -1,0 +1,77 @@
+# Basejump for the Omarchy bar
+
+An Omarchy shell plugin that puts Basejump in the bar: the live state mark the
+macOS app draws in its menu bar, the toggles that menu offered, the confirm
+gate, a command bar for typing a prompt, and the coach-mode overlay.
+
+It talks to `basejump voice` over `basejump ctl` — no extra daemon, no polling.
+
+## Install
+
+```bash
+cp -r contrib/omarchy-plugin/jblasbalg.basejump ~/.config/omarchy/plugins/
+omarchy plugin validate ~/.config/omarchy/plugins/jblasbalg.basejump
+omarchy agent look plugin ~/.config/omarchy/plugins/jblasbalg.basejump   # optional: see it first
+omarchy bar put jblasbalg.basejump --section right
+```
+
+`basejump` must be on the plugin's path at `~/.local/bin/basejump`:
+
+```bash
+ln -sf "$PWD/target/release/basejump" ~/.local/bin/basejump
+```
+
+## Hotkey
+
+The command bar is a `KeyboardPanel`, so a Hyprland binding opens it. Add to
+`~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("ALT + SHIFT + SPACE", "Ask Basejump", { panel = "jblasbalg.basejump" })
+```
+
+(`ALT + SPACE` is Omarchy's dictation toggle, so this does not take it.)
+
+## What it does
+
+| Surface | Behaviour |
+| :--- | :--- |
+| **Bar mark** | dimmed robot offline · robot idle · microphone listening · **K.I.T.T. scanner** while thinking/acting · red `?` when a confirm is pending |
+| **Left click** | the card: state, last heard, last answer, Voice / Standby / Coach toggles, voice picker, Stop, New session, recent actions |
+| **Right click** | stop the running turn |
+| **Middle click** | the command bar |
+| **Command bar** | type a prompt, Enter sends it as a turn (the daemon speaks the answer) |
+| **Confirm gate** | when the agent asks for confirmation the card grows Allow / Deny — or say yes/no out loud |
+| **Coach mode** | the agent's `annotate` actions are drawn over the desktop as rings, arrows and labels, click-through |
+
+## How it talks to the daemon
+
+`Service.qml` runs one long-lived `basejump ctl watch` and splits its stdout on
+newlines; `basejump voice` pushes a status line on every change. The watcher
+stays alive across daemon restarts (reporting `{"state":"offline"}` in
+between), so the widget holds one process and no polling timer.
+
+Actions are short-lived `basejump ctl <command>` processes — argv arrays, never
+a shell string:
+
+```
+stop · new-session · tts-on|off · standby-on|off · coach-on|off
+wake-on|off · confirm-allow|deny · clear-annotations · voice <name>
+ask <text> · quit
+```
+
+## Tests
+
+```bash
+node tests/logic.test.js
+```
+
+Covers the widget's own decisions — state to label, state to glyph, the voice
+cycle, and rejecting a watch line that is not a status object — without a
+compositor or a daemon.
+
+## Renaming
+
+The plugin id is `jblasbalg.basejump` (Omarchy's `<username>.<name>` form). To
+ship it under another name, change `id` in `manifest.json`, `moduleName` in
+`BarWidget.qml`, the `ShellIpc` target, and the `omarchy bar put` argument.
