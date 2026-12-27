@@ -79,6 +79,28 @@ fn hyprctl_json<T: for<'de> Deserialize<'de>>(subcmd: &str) -> Result<T, Platfor
         .map_err(|e| PlatformError::Capture(format!("invalid hyprctl {subcmd} JSON: {e}")))
 }
 
+/// Focused output scale factor (device pixel ratio).
+fn output_scale() -> f64 {
+    hyprctl_json::<Vec<HyprMonitor>>("monitors")
+        .ok()
+        .and_then(|ms| {
+            ms.iter()
+                .find(|m| m.focused)
+                .or_else(|| ms.first())
+                .map(|m| m.scale)
+        })
+        .filter(|s| *s > 0.0)
+        .unwrap_or(1.0)
+}
+
+/// Hyprland maps ydotool's absolute uinput coordinates through the output
+/// scale, so on HiDPI outputs (scale != 1) a logical pixel value lands `scale`
+/// times too far — and anything past the halfway point clamps to the screen
+/// edge. Convert logical -> ydotool units by dividing by the scale.
+fn ydotool_coord(logical: f64, scale: f64) -> i32 {
+    (logical / scale).round() as i32
+}
+
 impl Platform for HyprlandPlatform {
     fn capture(&self, excluded_apps: &[String]) -> Result<RawFrame, PlatformError> {
         if self.is_aborted() {
@@ -192,6 +214,9 @@ impl Platform for HyprlandPlatform {
             return Err(PlatformError::Aborted);
         }
 
+        // Logical coordinates -> ydotool's scaled absolute space.
+        let scale = output_scale();
+
         match action {
             PlatformAction::Click {
                 x,
@@ -205,9 +230,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x as i32),
+                        &format!("{}", ydotool_coord(*x, scale)),
                         "-y",
-                        &format!("{}", *y as i32),
+                        &format!("{}", ydotool_coord(*y, scale)),
                     ],
                 )?;
                 let btn_code = match button {
@@ -227,9 +252,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x1 as i32),
+                        &format!("{}", ydotool_coord(*x1, scale)),
                         "-y",
-                        &format!("{}", *y1 as i32),
+                        &format!("{}", ydotool_coord(*y1, scale)),
                     ],
                 )?;
                 run_cmd("ydotool", &["click", "0x40"])?; // left down
@@ -239,9 +264,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x2 as i32),
+                        &format!("{}", ydotool_coord(*x2, scale)),
                         "-y",
-                        &format!("{}", *y2 as i32),
+                        &format!("{}", ydotool_coord(*y2, scale)),
                     ],
                 )?;
                 run_cmd("ydotool", &["click", "0x80"])?; // left up
@@ -254,9 +279,9 @@ impl Platform for HyprlandPlatform {
                         "mousemove",
                         "--absolute",
                         "-x",
-                        &format!("{}", *x as i32),
+                        &format!("{}", ydotool_coord(*x, scale)),
                         "-y",
-                        &format!("{}", *y as i32),
+                        &format!("{}", ydotool_coord(*y, scale)),
                     ],
                 )?;
                 run_cmd(
