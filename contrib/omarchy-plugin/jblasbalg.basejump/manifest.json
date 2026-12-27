@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "jblasbalg.basejump",
+  "name": "Basejump",
+  "version": "1.0.0",
+  "author": "jblasbalg",
+  "license": "MIT",
+  "description": "Basejump voice assistant: live state, toggles and the confirm gate in the Omarchy bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Basejump",
+    "description": "Live state of the Basejump voice assistant, its toggles, recent actions and the confirm gate.",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
