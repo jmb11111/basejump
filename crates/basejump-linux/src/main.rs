@@ -1,4 +1,6 @@
+mod ctl;
 mod hyprland;
+mod voice;
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -35,7 +37,7 @@ impl ConfirmationHandler for TerminalConfirm {
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  basejump [--config <path>] check-config\n  basejump [--config <path>] run <prompt>"
+        "Usage:\n  basejump [--config <path>] check-config\n  basejump [--config <path>] run <prompt>\n  basejump [--config <path>] voice\n  basejump ctl <watch|stop|new-session|tts-on|tts-off|standby-on|standby-off|coach-on|coach-off|wake-on|wake-off|confirm-allow|confirm-deny|ask <text>|quit>"
     );
 }
 
@@ -97,6 +99,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 TurnOutcome::Aborted => eprintln!("[ABORTED]"),
                 TurnOutcome::MaxStepsReached(n) => eprintln!("[MAX STEPS] Stopped after {n} steps"),
             }
+        }
+        "voice" => {
+            let cfg = Config::load_from_path(&cfg_path)?;
+            voice::run_voice(cfg).await?;
+        }
+        "ctl" => {
+            let rest: Vec<String> = args.collect();
+            ctl::run_ctl(&rest).await?;
         }
         _ => {
             print_usage();

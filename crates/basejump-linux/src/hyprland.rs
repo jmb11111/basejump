@@ -1,5 +1,6 @@
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use basejump_core::platform::{
     AxElement, AxFocusSummary, CoordinateTransform, HudState, MouseButton, PixelFormat, Platform,
@@ -8,18 +9,81 @@ use basejump_core::platform::{
 use serde::Deserialize;
 use tracing::debug;
 
+use crate::ctl::Annotation;
+
 /// Omarchy (Arch + Hyprland/Wayland) Platform Adapter.
 /// Phase 1 implementation uses Hyprland IPC (`hyprctl`), `grim` capture, window-rect privacy
 /// redaction for excluded classes, and `ydotool` / `hyprctl dispatch` input.
 pub struct HyprlandPlatform {
     aborted: AtomicBool,
+    hud_sink: Mutex<Option<HudSink>>,
+    annotations: Mutex<Vec<Annotation>>,
+    annotations_sink: Mutex<Option<AnnotationsSink>>,
 }
+
+/// Listener for HUD state transitions (the Linux stand-in for the macOS
+/// menu-bar K.I.T.T. bar). Called on every agent step.
+pub type HudSink = Arc<dyn Fn(HudState) + Send + Sync>;
+/// Listener for the current coach-mode annotation set, called on every change.
+pub type AnnotationsSink = Arc<dyn Fn(Vec<Annotation>) + Send + Sync>;
+
+/// Coach mode draws over the desktop instead of clicking, so keep a bounded set
+/// rather than growing one per step of a long turn.
+const MAX_ANNOTATIONS: usize = 8;
 
 impl HyprlandPlatform {
     pub fn new() -> Self {
         Self {
             aborted: AtomicBool::new(false),
+            hud_sink: Mutex::new(None),
+            annotations: Mutex::new(Vec::new()),
+            annotations_sink: Mutex::new(None),
         }
+    }
+
+    /// Install a listener for HUD state transitions (the Linux stand-in for the
+    /// macOS menu-bar K.I.T.T. bar). Called on every agent step.
+    pub fn set_hud_sink(&self, sink: HudSink) {
+        *self.hud_sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+
+    /// Install a listener for the coach-mode annotation set.
+    pub fn set_annotations_sink(&self, sink: AnnotationsSink) {
+        *self
+            .annotations_sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+
+    /// Drop every coach-mode annotation.
+    pub fn clear_annotations(&self) {
+        self.annotations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.publish_annotations();
+    }
+
+    fn publish_annotations(&self) {
+        let snapshot = self
+            .annotations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(sink) = self
+            .annotations_sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            sink(snapshot);
+        }
+    }
+
+    /// Raise the cooperative abort flag (the same one `Esc+Esc`/mouse-takeover sets on macOS).
+    /// The agent loop polls `is_aborted()` between steps and stops issuing input.
+    pub fn abort(&self) {
+        self.aborted.store(true, Ordering::SeqCst);
     }
 }
 
@@ -77,6 +141,17 @@ fn hyprctl_json<T: for<'de> Deserialize<'de>>(subcmd: &str) -> Result<T, Platfor
     }
     serde_json::from_slice(&out.stdout)
         .map_err(|e| PlatformError::Capture(format!("invalid hyprctl {subcmd} JSON: {e}")))
+}
+
+/// Window class of the focused window, for app-scoped brain notes and gate context.
+pub fn active_window_class() -> Option<String> {
+    let win: HyprWindow = hyprctl_json("activewindow").ok()?;
+    let class = win.class.trim();
+    if class.is_empty() {
+        None
+    } else {
+        Some(class.to_string())
+    }
 }
 
 /// Focused output scale factor (device pixel ratio).
@@ -310,11 +385,43 @@ impl Platform for HyprlandPlatform {
                 run_cmd("hyprctl", &["dispatch", &expr])
                     .or_else(|_| run_cmd("hyprctl", &["dispatch", "exec", name]))
             }
-            PlatformAction::Annotate { x, y, label, .. } => {
-                debug!(x, y, label, "annotate (no-op on Linux Phase 1)");
+            PlatformAction::Annotate {
+                x,
+                y,
+                width,
+                height,
+                label,
+                shape,
+                to_x,
+                to_y,
+            } => {
+                // Coach mode: no clicking, just draw. The overlay is the Omarchy
+                // shell's job; the coordinates are logical, the same space the
+                // planner picked them in.
+                {
+                    let mut list = self.annotations.lock().unwrap_or_else(|e| e.into_inner());
+                    list.push(Annotation {
+                        x: *x,
+                        y: *y,
+                        width: *width,
+                        height: *height,
+                        label: label.clone(),
+                        shape: shape.clone(),
+                        to_x: *to_x,
+                        to_y: *to_y,
+                    });
+                    if list.len() > MAX_ANNOTATIONS {
+                        let excess = list.len() - MAX_ANNOTATIONS;
+                        list.drain(..excess);
+                    }
+                }
+                self.publish_annotations();
                 Ok(())
             }
-            PlatformAction::ClearAnnotations => Ok(()),
+            PlatformAction::ClearAnnotations => {
+                self.clear_annotations();
+                Ok(())
+            }
         }
     }
 
@@ -328,6 +435,14 @@ impl Platform for HyprlandPlatform {
 
     fn set_hud(&self, state: HudState) {
         debug!(?state, "hud state");
+        if let Some(sink) = self
+            .hud_sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            sink(state);
+        }
     }
 }
 
