@@ -106,14 +106,28 @@ BarWidget {
     anchors.centerIn: parent
     spacing: Style.space(5)
 
+    // The penguin: flippers out while listening, tucked in when not.
+    Penguin {
+      id: penguin
+      anchors.verticalCenter: parent.verticalCenter
+      visible: !root.busy && !root.confirming
+      width: Style.space(14)
+      height: Style.space(17)
+      body: root.foreground
+      cutout: root.bar ? root.bar.background : Commons.Color.background
+      beak: root.urgent
+      wingsOut: root.markListening && root.online && !svc.standby
+      opacity: Model.markOpacity(root.liveState, svc.standby, root.markListening)
+    }
+
+    // A pending confirmation keeps its own glyph: it must not be missed.
     Text {
-      id: glyphText
+      id: confirmText
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
-      visible: !root.busy
+      visible: !root.busy && root.confirming
       text: Model.glyph(root.liveState)
-      color: root.confirming ? root.urgent : root.foreground
-      opacity: Model.markOpacity(root.liveState, svc.standby, root.markListening)
+      color: root.urgent
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
     }
