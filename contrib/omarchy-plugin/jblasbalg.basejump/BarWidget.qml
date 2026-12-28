@@ -87,10 +87,10 @@ BarWidget {
   // Preview hook: `omarchy agent look plugin <dir> --set previewState=thinking`
   // renders a state the daemon is not in right now.
   property string previewState: ""
-  property bool previewListening: true
+  property bool previewMuted: false
 
   readonly property string liveState: previewState !== "" ? previewState : svc.state
-  readonly property bool markListening: previewState !== "" ? previewListening : svc.listening
+  readonly property bool markListening: previewState !== "" ? !previewMuted : svc.listening
   readonly property bool online: Model.isOnline(liveState)
   readonly property bool busy: Model.isBusy(liveState)
   readonly property bool confirming: Model.isConfirming(liveState)
@@ -111,11 +111,10 @@ BarWidget {
       id: penguin
       anchors.verticalCenter: parent.verticalCenter
       visible: !root.busy && !root.confirming
-      width: Style.space(14)
-      height: Style.space(17)
+      width: Style.space(15)
+      height: Style.space(15)
       body: root.foreground
       cutout: root.bar ? root.bar.background : Commons.Color.background
-      beak: root.urgent
       wingsOut: root.markListening && root.online && !svc.standby
       opacity: Model.markOpacity(root.liveState, svc.standby, root.markListening)
     }
