@@ -2,6 +2,7 @@
   "title": "Basejump",
   "state.offline": "Not running",
   "state.idle": "Idle",
+  "state.standby": "Standby",
   "state.listening": "Listening",
   "state.thinking": "Thinking",
   "state.acting": "Acting",

@@ -57,7 +57,7 @@ dictation, calls and anything else can have it.
 
 | Surface | Behaviour |
 | :--- | :--- |
-| **Bar mark** | dimmed robot offline · **crossed microphone** not listening · **microphone** listening · **K.I.T.T. scanner** while thinking/acting · red `?` when a confirm is pending |
+| **Bar mark** | **dim penguin** when offline, in standby, or not listening · **bright penguin** while listening · **K.I.T.T. scanner** while thinking/acting · urgent `?` when confirmation is pending |
 | **Left click** | the card: state, last heard, last answer, Listen / Voice / Standby / Coach toggles, voice picker, Stop, New session, recent actions |
 | **Right click** | stop the running turn |
 | **Middle click** | the command bar |

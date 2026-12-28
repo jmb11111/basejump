@@ -17,13 +17,14 @@ function isConfirming(state) {
 }
 
 // `t` is the plugin's translator: the caller passes `strings.t`.
-function stateLabel(state, listening, t) {
+function stateLabel(state, listening, standby, t) {
   if (!isOnline(state)) return t("state.offline")
-  if (!listening) return t("state.muted")
   if (isConfirming(state)) return t("state.confirm")
+  if (!listening && !isBusy(state)) return t("state.muted")
   switch (state) {
+  case "idle":
   case "listening":
-    return t("state.listening")
+    return t(standby ? "state.standby" : "state.listening")
   case "thinking":
     return t("state.thinking")
   case "acting":
@@ -35,15 +36,13 @@ function stateLabel(state, listening, t) {
   }
 }
 
-// The glyph drawn while the scanner is not running. Listening off outranks
-// everything but offline: an assistant that looks armed while the microphone
-// is released is the one thing this must not do.
-function glyph(state, standby, listening) {
-  if (!isOnline(state)) return "󰚩"
-  if (!listening) return "󰍭"
-  if (isConfirming(state)) return "󰋗"
-  if (standby) return "󰋣"
-  return "󰍬"
+// The Linux penguin stays recognizable whether the microphone is on or off.
+function glyph(state) {
+  return isConfirming(state) ? "󰋗" : "󰌽"
+}
+
+function markOpacity(state, standby, listening) {
+  return isConfirming(state) || (isOnline(state) && listening && !standby) ? 1 : 0.45
 }
 
 // The voice after `current`, wrapping. An unknown current starts at the top

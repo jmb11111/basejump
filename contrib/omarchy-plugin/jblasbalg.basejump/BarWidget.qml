@@ -87,13 +87,15 @@ BarWidget {
   // Preview hook: `omarchy agent look plugin <dir> --set previewState=thinking`
   // renders a state the daemon is not in right now.
   property string previewState: ""
+  property bool previewListening: true
 
   readonly property string liveState: previewState !== "" ? previewState : svc.state
+  readonly property bool markListening: previewState !== "" ? previewListening : svc.listening
   readonly property bool online: Model.isOnline(liveState)
   readonly property bool busy: Model.isBusy(liveState)
   readonly property bool confirming: Model.isConfirming(liveState)
 
-  readonly property string stateLabel: Model.stateLabel(liveState, svc.listening, function(key) { return strings.t(key) })
+  readonly property string stateLabel: Model.stateLabel(liveState, markListening, svc.standby, function(key) { return strings.t(key) })
 
   // The bar mark: the scanner while the assistant is working, a glyph otherwise.
   implicitWidth: row.implicitWidth + Style.space(14)
@@ -109,8 +111,9 @@ BarWidget {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
       visible: !root.busy
-      text: Model.glyph(root.liveState, svc.standby, svc.listening)
-      color: !root.online || !svc.listening ? root.dim : (root.confirming ? root.urgent : root.foreground)
+      text: Model.glyph(root.liveState)
+      color: root.confirming ? root.urgent : root.foreground
+      opacity: Model.markOpacity(root.liveState, svc.standby, root.markListening)
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
     }
