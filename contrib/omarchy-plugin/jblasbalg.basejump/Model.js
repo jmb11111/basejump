@@ -17,8 +17,9 @@ function isConfirming(state) {
 }
 
 // `t` is the plugin's translator: the caller passes `strings.t`.
-function stateLabel(state, t) {
+function stateLabel(state, listening, t) {
   if (!isOnline(state)) return t("state.offline")
+  if (!listening) return t("state.muted")
   if (isConfirming(state)) return t("state.confirm")
   switch (state) {
   case "listening":
@@ -34,14 +35,15 @@ function stateLabel(state, t) {
   }
 }
 
-// The glyph drawn while the scanner is not running. Standby outranks idle: a
-// sleeping assistant that looks awake is the one thing this must not do.
-function glyph(state, standby) {
+// The glyph drawn while the scanner is not running. Listening off outranks
+// everything but offline: an assistant that looks armed while the microphone
+// is released is the one thing this must not do.
+function glyph(state, standby, listening) {
   if (!isOnline(state)) return "󰚩"
+  if (!listening) return "󰍭"
   if (isConfirming(state)) return "󰋗"
-  if (state === "listening") return "󰍬"
   if (standby) return "󰋣"
-  return "󰚩"
+  return "󰍬"
 }
 
 // The voice after `current`, wrapping. An unknown current starts at the top

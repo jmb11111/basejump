@@ -21,5 +21,8 @@
   "recent.title": "Recent actions",
   "command.placeholder": "Ask Basejump…",
   "command.hint": "Enter sends it as a turn. Esc closes.",
-  "command.offline": "Basejump is not running — start `basejump voice` first."
+  "command.offline": "Basejump is not running — start `basejump voice` first.",
+  "state.muted": "Not listening",
+  "toggle.listen": "Listen",
+  "toggle.listen.tooltip": "Turn the microphone on or off"
 }

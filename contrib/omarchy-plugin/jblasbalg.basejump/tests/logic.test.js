@@ -23,20 +23,29 @@ check("offline is not online", Model.isOnline("offline") === false);
 check("idle is online", Model.isOnline("idle") === true);
 check("busy only while working", Model.isBusy("thinking") && Model.isBusy("acting") && !Model.isBusy("idle"));
 check("confirming only on confirm", Model.isConfirming("confirm") && !Model.isConfirming("idle"));
-check("offline label", Model.stateLabel("offline", t) === "state.offline");
-check("confirm label beats state", Model.stateLabel("confirm", t) === "state.confirm");
-check("listening label", Model.stateLabel("listening", t) === "state.listening");
-check("thinking label", Model.stateLabel("thinking", t) === "state.thinking");
-check("acting label", Model.stateLabel("acting", t) === "state.acting");
-check("paused label", Model.stateLabel("paused", t) === "state.paused");
-check("unknown state reads idle", Model.stateLabel("whatever", t) === "state.idle");
+check("offline label", Model.stateLabel("offline", true, t) === "state.offline");
+check("confirm label beats state", Model.stateLabel("confirm", true, t) === "state.confirm");
+check("listening label", Model.stateLabel("listening", true, t) === "state.listening");
+check("thinking label", Model.stateLabel("thinking", true, t) === "state.thinking");
+check("acting label", Model.stateLabel("acting", true, t) === "state.acting");
+check("paused label", Model.stateLabel("paused", true, t) === "state.paused");
+check("unknown state reads idle", Model.stateLabel("whatever", true, t) === "state.idle");
 
-// Standby outranks idle, and confirm outranks everything.
-check("confirm glyph", Model.glyph("confirm", false) === "󰋗");
-check("listening glyph", Model.glyph("listening", false) === "󰍬");
-check("standby glyph", Model.glyph("idle", true) === "󰋣");
-check("idle glyph", Model.glyph("idle", false) === "󰚩");
-check("offline glyph", Model.glyph("offline", false) === "󰚩");
+// Listening off is announced, and beats every working state.
+check("muted label", Model.stateLabel("idle", false, t) === "state.muted");
+check("muted label beats confirm", Model.stateLabel("confirm", false, t) === "state.muted");
+check("offline still wins when muted", Model.stateLabel("offline", false, t) === "state.offline");
+
+// Muted outranks everything but offline; then confirm, standby, and the
+// microphone that says it is listening.
+check("confirm glyph", Model.glyph("confirm", false, true) === "󰋗");
+check("standby glyph", Model.glyph("idle", true, true) === "󰋣");
+check("listening glyph", Model.glyph("listening", false, true) === "󰍬");
+check("idle glyph is a microphone", Model.glyph("idle", false, true) === "󰍬");
+check("muted glyph", Model.glyph("idle", false, false) === "󰍭");
+check("muted glyph beats confirm", Model.glyph("confirm", false, false) === "󰍭");
+check("offline glyph", Model.glyph("offline", false, true) === "󰚩");
+check("offline glyph beats muted", Model.glyph("offline", false, false) === "󰚩");
 
 // The voice picker walks the list and wraps.
 check("next voice", Model.nextVoice(["a", "b", "c"], "a") === "b");

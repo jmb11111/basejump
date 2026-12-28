@@ -93,7 +93,7 @@ BarWidget {
   readonly property bool busy: Model.isBusy(liveState)
   readonly property bool confirming: Model.isConfirming(liveState)
 
-  readonly property string stateLabel: Model.stateLabel(liveState, function(key) { return strings.t(key) })
+  readonly property string stateLabel: Model.stateLabel(liveState, svc.listening, function(key) { return strings.t(key) })
 
   // The bar mark: the scanner while the assistant is working, a glyph otherwise.
   implicitWidth: row.implicitWidth + Style.space(14)
@@ -109,8 +109,8 @@ BarWidget {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
       visible: !root.busy
-      text: Model.glyph(root.liveState, svc.standby)
-      color: !root.online ? root.dim : (root.confirming ? root.urgent : root.foreground)
+      text: Model.glyph(root.liveState, svc.standby, svc.listening)
+      color: !root.online || !svc.listening ? root.dim : (root.confirming ? root.urgent : root.foreground)
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
     }
@@ -334,6 +334,15 @@ BarWidget {
         spacing: Style.space(6)
         visible: root.online
 
+        Button {
+          text: strings.t("toggle.listen")
+          iconText: svc.listening ? "󰍬" : "󰍭"
+          bordered: true
+          selected: svc.listening
+          foreground: root.foreground
+          tooltipText: strings.t("toggle.listen.tooltip")
+          onClicked: svc.send(["listen-toggle"])
+        }
         Button {
           text: strings.t("toggle.tts")
           iconText: svc.tts ? "󰕾" : "󰖁"
